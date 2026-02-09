@@ -8,6 +8,7 @@
 import SwiftUI
 import SpriteKit
 import UIKit
+import AudioToolbox
 
 /// Hosts the SpriteKit puzzle scene.
 struct GameContainerView: View {
@@ -20,8 +21,20 @@ struct GameContainerView: View {
     let level: PuzzleLevel
 
     @State private var scene = PuzzleScene(size: CGSize(width: 700, height: 700))
-    @State private var showCompletionBanner = false
+    @State private var currentPuzzle: PuzzleImage
     @State private var didHandleCompletion = false
+    @State private var showCelebration = false
+    @State private var showUnlockBanner = false
+    @State private var celebrationMessage = "Great job!"
+    @State private var isFinalCelebration = false
+    @State private var sparklePhase: CGFloat = 0
+    @State private var pendingTransition: DispatchWorkItem?
+
+    init(puzzle: PuzzleImage, level: PuzzleLevel) {
+        self.puzzle = puzzle
+        self.level = level
+        _currentPuzzle = State(initialValue: puzzle)
+    }
 
     // MARK: - Body
     var body: some View {
@@ -35,10 +48,19 @@ struct GameContainerView: View {
                     .onChange(of: geometry.size) { newSize in
                         configureScene(size: newSize)
                     }
+                    .onChange(of: currentPuzzle.id) { _ in
+                        didHandleCompletion = false
+                        withAnimation(.easeOut(duration: 0.2)) {
+                            showCelebration = false
+                            showUnlockBanner = false
+                        }
+                        configureScene(size: geometry.size)
+                    }
 
                 VStack {
                     HStack(spacing: 12) {
                         Button {
+                            cancelPendingTransition()
                             dismiss()
                         } label: {
                             Image(systemName: "chevron.left")
@@ -72,13 +94,39 @@ struct GameContainerView: View {
                 .padding(.horizontal, 12)
                 .padding(.top, geometry.safeAreaInsets.top + 8)
 
-                if showCompletionBanner {
-                    Text("Great job!")
-                        .font(.system(size: 44, weight: .heavy, design: .rounded))
-                        .padding(.horizontal, 28)
-                        .padding(.vertical, 18)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                        .transition(.scale.combined(with: .opacity))
+                if showUnlockBanner {
+                    VStack {
+                        HStack(spacing: 10) {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(.yellow)
+                            Text("Next level unlocked!")
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
+                            Button("Back to Puzzles") {
+                                cancelPendingTransition()
+                                dismiss()
+                            }
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(.white.opacity(0.25), in: Capsule())
+                            .buttonStyle(.plain)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(.ultraThinMaterial, in: Capsule())
+                        Spacer()
+                    }
+                    .padding(.top, geometry.safeAreaInsets.top + 56)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+
+                if showCelebration {
+                    CelebrationOverlay(
+                        message: celebrationMessage,
+                        isFinal: isFinalCelebration,
+                        phase: sparklePhase
+                    )
+                    .transition(.opacity.combined(with: .scale))
                 }
             }
         }
@@ -87,33 +135,23 @@ struct GameContainerView: View {
         .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             didHandleCompletion = false
-            showCompletionBanner = false
+            showCelebration = false
+            showUnlockBanner = false
+            currentPuzzle = puzzle
         }
-        .onReceive(NotificationCenter.default.publisher(for: .easyPuzzleDidComplete)) { notification in
-            guard let completedPuzzleId = notification.object as? String, completedPuzzleId == puzzle.id else { return }
-            guard !didHandleCompletion else { return }
-            didHandleCompletion = true
-
-            withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                showCompletionBanner = true
-            }
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
-                withAnimation(.easeOut(duration: 0.2)) {
-                    showCompletionBanner = false
-                }
-                dismiss()
-            }
+        .onDisappear {
+            cancelPendingTransition()
         }
     }
 
     // MARK: - Scene
     private func configureScene(size: CGSize) {
         let resolvedSize = size == .zero ? CGSize(width: 700, height: 700) : size
-        let puzzleId = puzzle.id
+        let puzzleId = currentPuzzle.id
         let pieceCount = level.pieceCount
-        let sourceImage = puzzleRepository.loadGameImage(for: puzzle)
+        let sourceImage = puzzleRepository.loadGameImage(for: currentPuzzle)
         let hintsEnabled = settingsRepository.settings.hintsEnabled
+        let rotationMode = settingsRepository.settings.rotationMode
 
         scene.size = resolvedSize
         scene.scaleMode = .resizeFill
@@ -121,9 +159,15 @@ struct GameContainerView: View {
         let definition = PuzzleGenerator.makeDefinition(
             puzzleId: puzzleId,
             pieceCount: pieceCount,
-            sceneSize: resolvedSize
+            sceneSize: resolvedSize,
+            rotationMode: rotationMode
         )
-        scene.configure(definition: definition, sourceImage: sourceImage, hintsEnabled: hintsEnabled)
+        scene.configure(
+            definition: definition,
+            sourceImage: sourceImage,
+            hintsEnabled: hintsEnabled,
+            rotationMode: rotationMode
+        )
 
         scene.onPiecePlaced = { _ in
             guard settingsRepository.settings.soundEnabled else { return }
@@ -132,14 +176,122 @@ struct GameContainerView: View {
         }
 
         scene.onPuzzleCompleted = {
-            progressRepository.markCompleted(puzzleId: puzzleId, pieceCount: pieceCount)
-            NotificationCenter.default.post(name: .easyPuzzleDidComplete, object: puzzleId)
+            handlePuzzleCompleted(puzzleId: puzzleId, pieceCount: pieceCount)
         }
+    }
+
+    private func handlePuzzleCompleted(puzzleId: String, pieceCount: Int) {
+        guard puzzleId == currentPuzzle.id, !didHandleCompletion else { return }
+        didHandleCompletion = true
+
+        let totalPuzzlesInLevel = puzzleRepository.getPuzzles(pieceCount: pieceCount).count
+        let update = progressRepository.markCompleted(
+            puzzleId: puzzleId,
+            pieceCount: pieceCount,
+            totalPuzzlesInLevel: totalPuzzlesInLevel
+        )
+
+        if settingsRepository.settings.soundEnabled {
+            AudioServicesPlaySystemSound(1108)
+        }
+
+        isFinalCelebration = update.didReachFinalLevelCompletion
+        celebrationMessage = update.didReachFinalLevelCompletion ? "Puzzle Champion!" : "Great job!"
+        sparklePhase = 0
+
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+            showCelebration = true
+            showUnlockBanner = update.didUnlockNextLevel
+        }
+
+        withAnimation(.easeOut(duration: 0.8)) {
+            sparklePhase = 1
+        }
+
+        scheduleNextStep()
+    }
+
+    private func scheduleNextStep() {
+        cancelPendingTransition()
+        let workItem = DispatchWorkItem {
+            withAnimation(.easeOut(duration: 0.2)) {
+                showCelebration = false
+                showUnlockBanner = false
+            }
+
+            if let nextPuzzle = nextPuzzleInCurrentLevel() {
+                currentPuzzle = nextPuzzle
+            } else {
+                dismiss()
+            }
+        }
+        pendingTransition = workItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: workItem)
+    }
+
+    private func cancelPendingTransition() {
+        pendingTransition?.cancel()
+        pendingTransition = nil
+    }
+
+    private func nextPuzzleInCurrentLevel() -> PuzzleImage? {
+        let puzzles = puzzleRepository.getPuzzles(pieceCount: level.pieceCount)
+        guard let currentIndex = puzzles.firstIndex(where: { $0.id == currentPuzzle.id }) else {
+            return puzzles.first
+        }
+        let nextIndex = currentIndex + 1
+        guard nextIndex < puzzles.count else { return nil }
+        return puzzles[nextIndex]
     }
 }
 
-private extension Notification.Name {
-    static let easyPuzzleDidComplete = Notification.Name("easyPuzzleDidComplete")
+private struct CelebrationOverlay: View {
+    let message: String
+    let isFinal: Bool
+    let phase: CGFloat
+
+    var body: some View {
+        ZStack {
+            ForEach(Array(stripeOffsets.enumerated()), id: \.offset) { index, offset in
+                Image(systemName: "sparkle")
+                    .font(.system(size: index % 2 == 0 ? 26 : 18, weight: .bold))
+                    .foregroundStyle(index % 2 == 0 ? .yellow : .white)
+                    .offset(
+                        x: offset.x * (0.55 + phase * 1.1),
+                        y: offset.y * (0.55 + phase * 1.1)
+                    )
+                    .opacity(Double(1.0 - min(phase * 0.75, 0.7)))
+            }
+
+            VStack(spacing: 8) {
+                Text(message)
+                    .font(.system(size: isFinal ? 42 : 38, weight: .heavy, design: .rounded))
+                    .multilineTextAlignment(.center)
+                if isFinal {
+                    Text("All 20-piece puzzles complete!")
+                        .font(.system(size: 18, weight: .bold, design: .rounded))
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 30)
+            .padding(.vertical, 20)
+            .background(.black.opacity(0.36), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var stripeOffsets: [CGPoint] {
+        [
+            CGPoint(x: -160, y: -70),
+            CGPoint(x: -118, y: 20),
+            CGPoint(x: -68, y: -95),
+            CGPoint(x: -22, y: 84),
+            CGPoint(x: 32, y: -84),
+            CGPoint(x: 72, y: 70),
+            CGPoint(x: 116, y: -18),
+            CGPoint(x: 158, y: 58)
+        ]
+    }
 }
 
 #Preview {

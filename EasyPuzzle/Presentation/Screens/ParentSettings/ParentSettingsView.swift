@@ -23,13 +23,32 @@ struct ParentSettingsView: View {
                     get: { settingsRepository.settings.hintsEnabled },
                     set: { settingsRepository.setHintsEnabled($0) }
                 ))
-                Toggle("Rotation", isOn: Binding(
-                    get: { settingsRepository.settings.rotationEnabled },
-                    set: { settingsRepository.setRotationEnabled($0) }
-                ))
+
+                Picker("Rotation", selection: Binding(
+                    get: { settingsRepository.settings.rotationMode },
+                    set: { settingsRepository.setRotationMode($0) }
+                )) {
+                    ForEach(RotationMode.allCases, id: \.self) { mode in
+                        Text(mode.parentLabel).tag(mode)
+                    }
+                }
+                .pickerStyle(.segmented)
             }
         }
         .navigationTitle("Parent Settings")
+    }
+}
+
+private extension RotationMode {
+    var parentLabel: String {
+        switch self {
+        case .off:
+            return "Off"
+        case .tap90:
+            return "90°"
+        case .free:
+            return "Free"
+        }
     }
 }
 

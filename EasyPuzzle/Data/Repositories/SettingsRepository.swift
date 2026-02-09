@@ -40,8 +40,13 @@ final class SettingsRepository: ObservableObject {
         persist()
     }
 
+    func setRotationMode(_ mode: RotationMode) {
+        settings.rotationMode = mode
+        persist()
+    }
+
     func setRotationEnabled(_ isEnabled: Bool) {
-        settings.rotationEnabled = isEnabled
+        settings.rotationMode = isEnabled ? .tap90 : .off
         persist()
     }
 

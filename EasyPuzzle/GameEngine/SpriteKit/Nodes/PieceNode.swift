@@ -14,22 +14,25 @@ final class PieceNode: SKSpriteNode {
     let index: Int
     let targetTileCenter: CGPoint
     let homeTileCenter: CGPoint
+    let correctRotation: CGFloat
 
     private let centerOffsetInNode: CGPoint
     private let outlinePathInNode: CGPath
 
     private(set) var isLocked = false
+    private(set) var currentRotation: CGFloat = 0
 
     var currentTileCenter: CGPoint {
-        CGPoint(x: position.x + centerOffsetInNode.x, y: position.y + centerOffsetInNode.y)
+        let rotatedOffset = centerOffsetInNode.applying(CGAffineTransform(rotationAngle: currentRotation))
+        return CGPoint(x: position.x + rotatedOffset.x, y: position.y + rotatedOffset.y)
     }
 
     var targetNodePosition: CGPoint {
-        nodePosition(forTileCenter: targetTileCenter)
+        nodePosition(forTileCenter: targetTileCenter, rotation: currentRotation)
     }
 
     var homeNodePosition: CGPoint {
-        nodePosition(forTileCenter: homeTileCenter)
+        nodePosition(forTileCenter: homeTileCenter, rotation: currentRotation)
     }
 
     // MARK: - Init
@@ -38,6 +41,8 @@ final class PieceNode: SKSpriteNode {
         index: Int,
         targetPosition: CGPoint,
         initialPosition: CGPoint,
+        initialRotation: CGFloat,
+        correctRotation: CGFloat,
         texture: SKTexture,
         piecePath: CGPath,
         tileSize: CGSize,
@@ -47,6 +52,7 @@ final class PieceNode: SKSpriteNode {
         self.index = index
         self.targetTileCenter = targetPosition
         self.homeTileCenter = initialPosition
+        self.correctRotation = correctRotation
         self.centerOffsetInNode = centerOffsetInNode
 
         let textureSize = texture.size()
@@ -58,7 +64,9 @@ final class PieceNode: SKSpriteNode {
         super.init(texture: texture, color: .clear, size: textureSize)
 
         name = "piece-\(pieceId)"
-        position = nodePosition(forTileCenter: initialPosition)
+        self.currentRotation = initialRotation
+        zRotation = initialRotation
+        position = nodePosition(forTileCenter: initialPosition, rotation: initialRotation)
         zPosition = 20
         isUserInteractionEnabled = false
 
@@ -101,9 +109,27 @@ final class PieceNode: SKSpriteNode {
         setHighlighted(false)
     }
 
+    func setRotation(_ angle: CGFloat) {
+        currentRotation = angle
+        zRotation = angle
+    }
+
+    func animateRotation(to angle: CGFloat, duration: TimeInterval, completion: (() -> Void)? = nil) {
+        removeAction(forKey: "rotate")
+        currentRotation = angle
+        let rotate = SKAction.rotate(toAngle: angle, duration: duration, shortestUnitArc: true)
+        rotate.timingMode = .easeOut
+        if let completion {
+            run(SKAction.sequence([rotate, .run(completion)]), withKey: "rotate")
+        } else {
+            run(rotate, withKey: "rotate")
+        }
+    }
+
     // MARK: - Helpers
-    private func nodePosition(forTileCenter center: CGPoint) -> CGPoint {
-        CGPoint(x: center.x - centerOffsetInNode.x, y: center.y - centerOffsetInNode.y)
+    func nodePosition(forTileCenter center: CGPoint, rotation: CGFloat) -> CGPoint {
+        let rotatedOffset = centerOffsetInNode.applying(CGAffineTransform(rotationAngle: rotation))
+        return CGPoint(x: center.x - rotatedOffset.x, y: center.y - rotatedOffset.y)
     }
 
     private static func nodePath(

@@ -14,50 +14,80 @@ struct HomeView: View {
 
     // MARK: - Body
     var body: some View {
-        VStack(spacing: 28) {
-            Spacer()
-            VStack(spacing: 12) {
-                Text("EasyPuzzle")
-                    .font(.system(size: 44, weight: .heavy, design: .rounded))
-                Text("Pick a puzzle and have fun!")
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.secondary)
-            }
-
-            NavigationLink {
-                LevelSelectView()
-            } label: {
-                BigButtonLabel(title: "Start", systemImageName: "play.fill")
-            }
-
-            VStack(spacing: 8) {
-                Button(action: {}) {
-                    BigButtonLabel(
-                        title: isHoldingParents ? "Hold..." : "Parents",
-                        systemImageName: "lock.fill"
-                    )
+        ZStack {
+            VStack(spacing: 18) {
+                Spacer()
+                VStack(spacing: 12) {
+                    Text("EasyPuzzle")
+                        .font(.system(size: 44, weight: .heavy, design: .rounded))
+                    Text("Pick a puzzle and have fun!")
+                        .font(.system(size: 20, weight: .semibold, design: .rounded))
+                        .foregroundStyle(.secondary)
                 }
-                .onLongPressGesture(minimumDuration: 1.0, pressing: { pressing in
-                    isHoldingParents = pressing
-                }) {
-                    showParentSettings = true
-                }
-                #if DEBUG
-                .onTapGesture(count: 2) {
-                    showParentSettings = true
-                }
-                #endif
 
-                Text(isHoldingParents ? "Keep holding..." : "Hold 1 second to open settings")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                NavigationLink {
+                    LevelSelectView()
+                } label: {
+                    BigButtonLabel(title: "Start", systemImageName: "play.fill")
+                }
+
+                NavigationLink {
+                    StickerAlbumView()
+                } label: {
+                    BigButtonLabel(title: "Stickers", systemImageName: "star.circle.fill")
+                }
+
+                Spacer()
             }
-
-            Spacer()
+            .padding(24)
         }
-        .padding(24)
-        .navigationDestination(isPresented: $showParentSettings) {
-            ParentSettingsView()
+        .overlay(alignment: .topTrailing) {
+            Button(action: {}) {
+                HStack(spacing: 8) {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 14, weight: .bold))
+                    Text(isHoldingParents ? "Hold..." : "Parents")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 12)
+                .frame(minWidth: 132, minHeight: 52)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(.black.opacity(0.34))
+                )
+                .overlay(
+                    Capsule(style: .continuous)
+                        .stroke(.white.opacity(0.2), lineWidth: 1)
+                        .blur(radius: 0.2)
+                        .allowsHitTesting(false)
+                )
+                .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 18)
+            .padding(.trailing, 18)
+            .onLongPressGesture(
+                minimumDuration: 1.0,
+                maximumDistance: 24,
+                pressing: { pressing in
+                    isHoldingParents = pressing
+                },
+                perform: {
+                    showParentSettings = true
+                }
+            )
+            #if DEBUG
+            .onTapGesture(count: 2) {
+                showParentSettings = true
+            }
+            #endif
+        }
+        .sheet(isPresented: $showParentSettings) {
+            NavigationStack {
+                ParentSettingsView()
+            }
         }
     }
 }

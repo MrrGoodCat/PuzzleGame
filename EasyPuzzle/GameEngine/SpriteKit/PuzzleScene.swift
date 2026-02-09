@@ -16,6 +16,7 @@ final class PuzzleScene: SKScene {
     private var definition: PuzzleDefinition?
     private var sourceImage: UIImage?
     private var hintsEnabled = true
+    private var rotationMode: RotationMode = .off
 
     private var boardNode: BoardNode?
     private var piecesById: [String: PieceNode] = [:]
@@ -29,17 +30,31 @@ final class PuzzleScene: SKScene {
     private var lastTouchedPieceId: String?
     private var delayedHighlightPieceId: String?
     private var isHoldingSelectedPiece = false
+    private var touchStartLocation: CGPoint = .zero
+    private var movedDuringTouch = false
 
     private let delayedHighlightActionKey = "delayed-highlight"
     private let delayedHighlightDelay: TimeInterval = 6.0
+    private let tapMovementThreshold: CGFloat = 12
+    private let quarterTurn: CGFloat = .pi / 2
+    private let fullTurn: CGFloat = .pi * 2
+    private let tap90Tolerance: CGFloat = 0.06
+    private let freeSnapTolerance: CGFloat = 12 * .pi / 180
+    private let autoRotateTolerance: CGFloat = 25 * .pi / 180
 
     private let waitingLabel = SKLabelNode(text: "Preparing puzzle...")
 
     // MARK: - Configuration
-    func configure(definition: PuzzleDefinition, sourceImage: UIImage, hintsEnabled: Bool) {
+    func configure(
+        definition: PuzzleDefinition,
+        sourceImage: UIImage,
+        hintsEnabled: Bool,
+        rotationMode: RotationMode
+    ) {
         self.definition = definition
         self.sourceImage = sourceImage
         self.hintsEnabled = hintsEnabled
+        self.rotationMode = rotationMode
         self.didCompletePuzzle = false
         self.dynamicSnapBonus = 0
 
@@ -49,13 +64,18 @@ final class PuzzleScene: SKScene {
     }
 
     func configure(definition: PuzzleDefinition, sourceImage: UIImage) {
-        configure(definition: definition, sourceImage: sourceImage, hintsEnabled: true)
+        configure(definition: definition, sourceImage: sourceImage, hintsEnabled: true, rotationMode: .off)
+    }
+
+    func configure(definition: PuzzleDefinition, sourceImage: UIImage, hintsEnabled: Bool) {
+        configure(definition: definition, sourceImage: sourceImage, hintsEnabled: hintsEnabled, rotationMode: .off)
     }
 
     func configure(definition: PuzzleDefinition) {
         self.definition = definition
         self.didCompletePuzzle = false
         self.dynamicSnapBonus = 0
+        self.rotationMode = .off
 
         if view != nil {
             buildPuzzle()
@@ -106,6 +126,8 @@ final class PuzzleScene: SKScene {
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first else { return }
         let location = touch.location(in: self)
+        touchStartLocation = location
+        movedDuringTouch = false
         cancelDelayedHighlight(clearSlot: true)
 
         guard let piece = topMostMovablePiece(at: location) else {
@@ -130,16 +152,21 @@ final class PuzzleScene: SKScene {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let touch = touches.first, let piece = selectedPiece else { return }
         let location = touch.location(in: self)
+        if distance(location, touchStartLocation) > tapMovementThreshold {
+            movedDuringTouch = true
+        }
         piece.position = CGPoint(x: location.x + touchOffset.x, y: location.y + touchOffset.y)
         isHoldingSelectedPiece = true
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishDragging()
+        let location = touches.first?.location(in: self) ?? touchStartLocation
+        let isTap = !movedDuringTouch && distance(location, touchStartLocation) <= tapMovementThreshold
+        finishDragging(wasTap: isTap)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        finishDragging()
+        finishDragging(wasTap: false)
     }
 
     // MARK: - Build
@@ -200,6 +227,8 @@ final class PuzzleScene: SKScene {
                 index: pieceDefinition.index,
                 targetPosition: CGPoint(x: pieceDefinition.targetFrame.midX, y: pieceDefinition.targetFrame.midY),
                 initialPosition: pieceDefinition.initialPosition,
+                initialRotation: pieceDefinition.initialRotation,
+                correctRotation: pieceDefinition.correctRotation,
                 texture: output.texture,
                 piecePath: piecePath,
                 tileSize: tileRect.size,
@@ -223,21 +252,38 @@ final class PuzzleScene: SKScene {
     }
 
     // MARK: - Drag End
-    private func finishDragging() {
+    private func finishDragging(wasTap: Bool) {
         cancelDelayedHighlight(clearSlot: true)
         isHoldingSelectedPiece = false
 
         guard let piece = selectedPiece, let definition else { return }
         selectedPiece = nil
+        piece.setHighlighted(false)
 
-        let shouldSnap = distance(piece.currentTileCenter, piece.targetTileCenter) <= snapDistance(for: definition.pieceCount)
-        if shouldSnap {
+        if wasTap && rotationMode == .tap90 {
+            rotateByQuarterTurn(piece: piece, totalPieceCount: definition.pieceCount)
+            return
+        }
+
+        let assessment = snapAssessment(for: piece, pieceCount: definition.pieceCount)
+        if assessment.shouldAutoRotate {
+            piece.animateRotation(to: piece.correctRotation, duration: 0.15) { [weak self, weak piece] in
+                guard let self, let piece else { return }
+                self.lock(piece: piece, totalPieceCount: definition.pieceCount)
+            }
+            scheduleSoftHelpTimer()
+            return
+        }
+
+        if assessment.shouldSnap {
             lock(piece: piece, totalPieceCount: definition.pieceCount)
             return
         }
 
         animate(piece: piece, toNodePosition: piece.homeNodePosition, duration: 0.18)
-        piece.setHighlighted(false)
+        if assessment.positionOK && !assessment.rotationOK {
+            rotationMissFeedback(for: piece)
+        }
     }
 
     private func lock(piece: PieceNode, totalPieceCount: Int) {
@@ -259,6 +305,27 @@ final class PuzzleScene: SKScene {
         run(SKAction.wait(forDuration: 0.1)) { [weak self] in
             self?.onPuzzleCompleted?()
         }
+    }
+
+    private func rotateByQuarterTurn(piece: PieceNode, totalPieceCount: Int) {
+        let targetRotation = piece.currentRotation + quarterTurn
+        piece.animateRotation(to: targetRotation, duration: 0.15) { [weak self, weak piece] in
+            guard let self, let piece else { return }
+
+            let assessment = self.snapAssessment(for: piece, pieceCount: totalPieceCount)
+            if assessment.shouldAutoRotate {
+                piece.animateRotation(to: piece.correctRotation, duration: 0.13) { [weak self, weak piece] in
+                    guard let self, let piece else { return }
+                    self.lock(piece: piece, totalPieceCount: totalPieceCount)
+                }
+                return
+            }
+
+            if assessment.shouldSnap {
+                self.lock(piece: piece, totalPieceCount: totalPieceCount)
+            }
+        }
+        scheduleSoftHelpTimer()
     }
 
     private func animate(piece: PieceNode, toNodePosition target: CGPoint, duration: TimeInterval) {
@@ -361,6 +428,59 @@ final class PuzzleScene: SKScene {
         default: base = 40
         }
         return base + dynamicSnapBonus
+    }
+
+    private struct SnapAssessment {
+        let positionOK: Bool
+        let rotationOK: Bool
+        let shouldAutoRotate: Bool
+
+        var shouldSnap: Bool {
+            positionOK && (rotationOK || shouldAutoRotate)
+        }
+    }
+
+    private func snapAssessment(for piece: PieceNode, pieceCount: Int) -> SnapAssessment {
+        let positionOK = distance(piece.currentTileCenter, piece.targetTileCenter) <= snapDistance(for: pieceCount)
+        let angleDelta = angularDistance(from: piece.currentRotation, to: piece.correctRotation)
+
+        let rotationOK: Bool
+        switch rotationMode {
+        case .off:
+            rotationOK = true
+        case .tap90:
+            let mod = angleDelta.truncatingRemainder(dividingBy: quarterTurn)
+            rotationOK = min(mod, quarterTurn - mod) <= tap90Tolerance
+        case .free:
+            rotationOK = angleDelta <= freeSnapTolerance
+        }
+
+        let shouldAutoRotate = rotationMode != .off && !rotationOK && positionOK && angleDelta <= autoRotateTolerance
+        return SnapAssessment(positionOK: positionOK, rotationOK: rotationOK, shouldAutoRotate: shouldAutoRotate)
+    }
+
+    private func angularDistance(from current: CGFloat, to target: CGFloat) -> CGFloat {
+        let normalizedCurrent = normalizedAngle(current)
+        let normalizedTarget = normalizedAngle(target)
+        let raw = abs(normalizedCurrent - normalizedTarget)
+        return min(raw, fullTurn - raw)
+    }
+
+    private func normalizedAngle(_ angle: CGFloat) -> CGFloat {
+        var value = angle.truncatingRemainder(dividingBy: fullTurn)
+        if value < 0 {
+            value += fullTurn
+        }
+        return value
+    }
+
+    private func rotationMissFeedback(for piece: PieceNode) {
+        piece.removeAction(forKey: "rotation-miss")
+        let sequence = SKAction.sequence([
+            SKAction.scale(to: 1.07, duration: 0.08),
+            SKAction.scale(to: 1.0, duration: 0.08)
+        ])
+        piece.run(sequence, withKey: "rotation-miss")
     }
 
     private func distance(_ lhs: CGPoint, _ rhs: CGPoint) -> CGFloat {

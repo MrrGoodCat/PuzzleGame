@@ -14,9 +14,16 @@ enum PuzzleGenerator {
     private static let topReserved: CGFloat = 90
     private static let trayGap: CGFloat = 10
     private static let minimumTrayPieceSide: CGFloat = 34
+    private static let fullTurn: CGFloat = .pi * 2
+    private static let quarterTurn: CGFloat = .pi / 2
 
     // MARK: - Public
-    static func makeDefinition(puzzleId: String, pieceCount: Int, sceneSize: CGSize) -> PuzzleDefinition {
+    static func makeDefinition(
+        puzzleId: String,
+        pieceCount: Int,
+        sceneSize: CGSize,
+        rotationMode: RotationMode = .off
+    ) -> PuzzleDefinition {
         let safeSceneSize = CGSize(width: max(sceneSize.width, 1), height: max(sceneSize.height, 1))
         let playArea = makePlayArea(in: safeSceneSize)
         let grid = gridSize(for: pieceCount)
@@ -82,6 +89,7 @@ enum PuzzleGenerator {
 
         let puzzleSeed = deterministicSeed(puzzleId: puzzleId, pieceCount: pieceCount)
         let edges = buildEdgeMatrix(rows: grid.rows, columns: grid.columns, seed: puzzleSeed)
+        var rotationRng = SeededGenerator(seed: puzzleSeed ^ 0xA5A5_A5A5_A5A5_A5A5)
 
         var pieces: [PuzzlePieceDefinition] = []
         pieces.reserveCapacity(pieceCount)
@@ -107,6 +115,7 @@ enum PuzzleGenerator {
             )
 
             let edge = edges[index]
+            let initialRotation = makeInitialRotation(mode: rotationMode, rng: &rotationRng)
             pieces.append(
                 PuzzlePieceDefinition(
                     id: "\(puzzleId)-\(index)",
@@ -122,7 +131,7 @@ enum PuzzleGenerator {
                     seed: Int(truncatingIfNeeded: puzzleSeed),
                     targetFrame: targetFrame,
                     initialPosition: startPositions[index],
-                    initialRotation: 0,
+                    initialRotation: initialRotation,
                     correctRotation: 0,
                     normalizedCropRect: normalizedCropRect
                 )
@@ -289,6 +298,17 @@ enum PuzzleGenerator {
         }
     }
 
+    private static func makeInitialRotation(mode: RotationMode, rng: inout SeededGenerator) -> CGFloat {
+        switch mode {
+        case .off:
+            return 0
+        case .tap90:
+            return quarterTurn * CGFloat(rng.nextInt(upperBound: 4))
+        case .free:
+            return fullTurn * rng.nextUnitInterval()
+        }
+    }
+
     // MARK: - Deterministic RNG
     private struct SeededGenerator {
         private var state: UInt64
@@ -299,6 +319,15 @@ enum PuzzleGenerator {
 
         mutating func nextBool() -> Bool {
             (nextUInt64() & 1) == 0
+        }
+
+        mutating func nextInt(upperBound: Int) -> Int {
+            guard upperBound > 0 else { return 0 }
+            return Int(nextUInt64() % UInt64(upperBound))
+        }
+
+        mutating func nextUnitInterval() -> CGFloat {
+            CGFloat(Double(nextUInt64()) / Double(UInt64.max))
         }
 
         mutating func nextUInt64() -> UInt64 {
