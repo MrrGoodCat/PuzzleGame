@@ -26,7 +26,7 @@ final class ProgressRepository: ObservableObject {
     init(store: ProgressStore) {
         self.store = store
         let loaded = store.load()
-        let normalized = normalize(loaded)
+        let normalized = Self.normalize(loaded)
         self.progress = normalized
         if normalized != loaded {
             persist()
@@ -38,7 +38,7 @@ final class ProgressRepository: ObservableObject {
     func markCompleted(puzzleId: String, pieceCount: Int, totalPuzzlesInLevel: Int) -> CompletionUpdate {
         let key = String(pieceCount)
         var updated = progress
-        let previousIds = deduplicated(updated.completedPuzzleIdsByLevel[key, default: []])
+        let previousIds = Self.deduplicated(updated.completedPuzzleIdsByLevel[key, default: []])
         var ids = previousIds
         let wasNewUniqueCompletion: Bool
         if ids.contains(puzzleId) {
@@ -51,15 +51,15 @@ final class ProgressRepository: ObservableObject {
         updated.completedPuzzleIdsByLevel[key] = ids
         updated.completedCountByLevel[key] = ids.count
 
-        let previousTotal = totalUniqueCompletions(in: progress)
-        let updatedTotal = totalUniqueCompletions(in: updated)
+        let previousTotal = Self.totalUniqueCompletions(in: progress)
+        let updatedTotal = Self.totalUniqueCompletions(in: updated)
         updated.totalUniqueCompletions = updatedTotal
 
         let newStickerIds = makeNewStickerIds(previousTotal: previousTotal, newTotal: updatedTotal)
         if !newStickerIds.isEmpty {
             let existing = Set(updated.earnedStickers)
             updated.earnedStickers.append(contentsOf: newStickerIds.filter { !existing.contains($0) })
-            updated.earnedStickers.sort(by: stickerSort)
+            updated.earnedStickers.sort(by: Self.stickerSort)
         }
 
         let previousLevelCount = previousIds.count
@@ -92,11 +92,11 @@ final class ProgressRepository: ObservableObject {
 
     func completionCount(pieceCount: Int) -> Int {
         let key = String(pieceCount)
-        return deduplicated(progress.completedPuzzleIdsByLevel[key, default: []]).count
+        return Self.deduplicated(progress.completedPuzzleIdsByLevel[key, default: []]).count
     }
 
     func earnedStickerIds() -> [String] {
-        progress.earnedStickers.sorted(by: stickerSort)
+        progress.earnedStickers.sorted(by: Self.stickerSort)
     }
 
     // MARK: - Queries
@@ -119,20 +119,20 @@ final class ProgressRepository: ObservableObject {
     }
 
     // MARK: - Normalization
-    private func normalize(_ raw: UserProgress) -> UserProgress {
+    private static func normalize(_ raw: UserProgress) -> UserProgress {
         var normalized = raw
         var normalizedByLevel: [String: [String]] = [:]
         var normalizedCounts: [String: Int] = [:]
 
         for (key, ids) in raw.completedPuzzleIdsByLevel {
-            let unique = deduplicated(ids)
+            let unique = Self.deduplicated(ids)
             normalizedByLevel[key] = unique
             normalizedCounts[key] = unique.count
         }
 
         normalized.completedPuzzleIdsByLevel = normalizedByLevel
         normalized.completedCountByLevel = normalizedCounts
-        normalized.totalUniqueCompletions = totalUniqueCompletions(in: normalized)
+        normalized.totalUniqueCompletions = Self.totalUniqueCompletions(in: normalized)
 
         let thresholdCount = normalized.totalUniqueCompletions / 3
         var stickers = Set(normalized.earnedStickers)
@@ -141,11 +141,11 @@ final class ProgressRepository: ObservableObject {
                 stickers.insert(stickerId(for: index))
             }
         }
-        normalized.earnedStickers = Array(stickers).sorted(by: stickerSort)
+        normalized.earnedStickers = Array(stickers).sorted(by: Self.stickerSort)
         return normalized
     }
 
-    private func totalUniqueCompletions(in progress: UserProgress) -> Int {
+    private static func totalUniqueCompletions(in progress: UserProgress) -> Int {
         progress.completedPuzzleIdsByLevel.values.reduce(into: Set<String>()) { partialResult, ids in
             partialResult.formUnion(ids)
         }.count
@@ -155,14 +155,14 @@ final class ProgressRepository: ObservableObject {
         let previousTier = previousTotal / 3
         let newTier = newTotal / 3
         guard newTier > previousTier else { return [] }
-        return (previousTier + 1...newTier).map { stickerId(for: $0) }
+        return (previousTier + 1...newTier).map { Self.stickerId(for: $0) }
     }
 
-    private func stickerId(for index: Int) -> String {
+    private static func stickerId(for index: Int) -> String {
         "sticker-\(index)"
     }
 
-    private func deduplicated(_ ids: [String]) -> [String] {
+    private static func deduplicated(_ ids: [String]) -> [String] {
         var seen: Set<String> = []
         var result: [String] = []
         for id in ids where seen.insert(id).inserted {
@@ -171,7 +171,7 @@ final class ProgressRepository: ObservableObject {
         return result
     }
 
-    private func stickerSort(_ lhs: String, _ rhs: String) -> Bool {
+    private static func stickerSort(_ lhs: String, _ rhs: String) -> Bool {
         let l = Int(lhs.replacingOccurrences(of: "sticker-", with: "")) ?? 0
         let r = Int(rhs.replacingOccurrences(of: "sticker-", with: "")) ?? 0
         return l < r

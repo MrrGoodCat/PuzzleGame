@@ -14,60 +14,42 @@ struct HomeView: View {
 
     // MARK: - Body
     var body: some View {
-        ZStack {
-            VStack(spacing: 18) {
-                Spacer()
-                VStack(spacing: 12) {
-                    Text("EasyPuzzle")
-                        .font(.system(size: 44, weight: .heavy, design: .rounded))
-                    Text("Pick a puzzle and have fun!")
-                        .font(.system(size: 20, weight: .semibold, design: .rounded))
-                        .foregroundStyle(.secondary)
-                }
+        VStack(spacing: 18) {
+            Spacer(minLength: 12)
 
-                NavigationLink {
-                    LevelSelectView()
-                } label: {
-                    BigButtonLabel(title: "Start", systemImageName: "play.fill")
-                }
-
-                NavigationLink {
-                    StickerAlbumView()
-                } label: {
-                    BigButtonLabel(title: "Stickers", systemImageName: "star.circle.fill")
-                }
-
-                Spacer()
+            VStack(spacing: 10) {
+                Text("EasyPuzzle")
+                    .font(.system(size: 54, weight: .black, design: .rounded))
+                    .foregroundStyle(
+                        LinearGradient(
+                            colors: [
+                                Color(red: 0.09, green: 0.45, blue: 0.86),
+                                Color(red: 0.06, green: 0.66, blue: 0.70)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                    )
+                Text("Pick a puzzle and have fun!")
+                    .font(.system(size: 21, weight: .bold, design: .rounded))
+                    .foregroundStyle(.secondary)
             }
-            .padding(24)
-        }
-        .overlay(alignment: .topTrailing) {
+            .padding(.bottom, 10)
+
+            NavigationLink {
+                LevelSelectView()
+            } label: {
+                BigButtonLabel(title: "Play", systemImageName: "play.fill")
+            }
+            .buttonStyle(SpringScaleButtonStyle())
+
             Button(action: {}) {
-                HStack(spacing: 8) {
-                    Image(systemName: "lock.fill")
-                        .font(.system(size: 14, weight: .bold))
-                    Text(isHoldingParents ? "Hold..." : "Parents")
-                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                }
-                .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .padding(.vertical, 12)
-                .frame(minWidth: 132, minHeight: 52)
-                .background(
-                    Capsule(style: .continuous)
-                        .fill(.black.opacity(0.34))
+                BigButtonLabel(
+                    title: isHoldingParents ? "Hold..." : "Parents",
+                    systemImageName: "lock.fill"
                 )
-                .overlay(
-                    Capsule(style: .continuous)
-                        .stroke(.white.opacity(0.2), lineWidth: 1)
-                        .blur(radius: 0.2)
-                        .allowsHitTesting(false)
-                )
-                .contentShape(Capsule())
             }
-            .buttonStyle(.plain)
-            .padding(.top, 18)
-            .padding(.trailing, 18)
+            .buttonStyle(SpringScaleButtonStyle())
             .onLongPressGesture(
                 minimumDuration: 1.0,
                 maximumDistance: 24,
@@ -83,7 +65,21 @@ struct HomeView: View {
                 showParentSettings = true
             }
             #endif
+            .accessibilityHint("Press and hold for parent settings")
+
+            NavigationLink {
+                StickerAlbumView()
+            } label: {
+                Label("Stickers", systemImage: "star.circle.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PillButtonStyle(tint: .orange, minHeight: 52))
+
+            Spacer(minLength: 12)
         }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 26)
+        .easyPuzzleBackground()
         .sheet(isPresented: $showParentSettings) {
             NavigationStack {
                 ParentSettingsView()

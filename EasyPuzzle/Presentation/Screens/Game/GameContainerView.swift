@@ -57,19 +57,27 @@ struct GameContainerView: View {
                         configureScene(size: geometry.size)
                     }
 
+                LinearGradient(
+                    colors: [
+                        Color.black.opacity(0.20),
+                        Color.clear,
+                        Color.black.opacity(0.12)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+
                 VStack {
                     HStack(spacing: 12) {
                         Button {
                             cancelPendingTransition()
                             dismiss()
                         } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 17, weight: .bold))
-                                .foregroundStyle(.white)
-                                .frame(width: 40, height: 40)
-                                .background(.black.opacity(0.32), in: Circle())
+                            Label("Back", systemImage: "chevron.left")
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PillButtonStyle(tint: .blue, minHeight: 50))
 
                         Spacer()
 
@@ -78,20 +86,27 @@ struct GameContainerView: View {
                                 scene.flashHint()
                             } label: {
                                 Label("Hint", systemImage: "lightbulb.fill")
-                                    .font(.system(size: 15, weight: .bold, design: .rounded))
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 10)
-                                    .background(
-                                        Capsule(style: .continuous)
-                                            .fill(Color.yellow.opacity(0.2))
-                                    )
                             }
-                            .buttonStyle(.plain)
+                            .buttonStyle(PillButtonStyle(tint: .orange, minHeight: 50))
                         }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 24, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                    .fill(Color.white.opacity(0.10))
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                    .stroke(Color.white.opacity(0.4), lineWidth: 1)
+                            )
+                    )
                     Spacer()
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
                 .padding(.top, geometry.safeAreaInsets.top + 8)
 
                 if showUnlockBanner {
@@ -105,15 +120,15 @@ struct GameContainerView: View {
                                 cancelPendingTransition()
                                 dismiss()
                             }
-                            .font(.system(size: 13, weight: .semibold, design: .rounded))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background(.white.opacity(0.25), in: Capsule())
-                            .buttonStyle(.plain)
+                            .buttonStyle(PillButtonStyle(tint: .blue, minHeight: 38))
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule())
+                        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+                        .overlay(
+                            Capsule(style: .continuous)
+                                .stroke(Color.white.opacity(0.35), lineWidth: 1)
+                        )
                         Spacer()
                     }
                     .padding(.top, geometry.safeAreaInsets.top + 56)

@@ -19,27 +19,43 @@ struct LevelSelectView: View {
     // MARK: - Body
     var body: some View {
         ScrollView {
-            LazyVGrid(columns: columns, spacing: 16) {
-                ForEach(levels) { level in
-                    NavigationLink {
-                        PuzzleSelectView(level: level)
-                    } label: {
-                        CardSurface {
-                            VStack(spacing: 12) {
-                                Text("\(level.pieceCount)")
-                                    .font(.system(size: 40, weight: .heavy, design: .rounded))
-                                    .foregroundStyle(.blue)
-                                Text(level.displayName)
-                                    .font(.system(size: 20, weight: .semibold, design: .rounded))
-                                    .foregroundStyle(.primary)
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Choose your challenge")
+                    .font(.system(size: 28, weight: .black, design: .rounded))
+                    .foregroundStyle(.primary)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 8)
+
+                LazyVGrid(columns: columns, spacing: 16) {
+                    ForEach(levels) { level in
+                        NavigationLink {
+                            PuzzleSelectView(level: level)
+                        } label: {
+                            SoftCard(minHeight: 170) {
+                                VStack(spacing: 10) {
+                                    Image(systemName: "puzzlepiece.extension.fill")
+                                        .font(.system(size: 24, weight: .black))
+                                        .foregroundStyle(Color.blue.opacity(0.85))
+
+                                    Text("\(level.pieceCount)")
+                                        .font(.system(size: 46, weight: .black, design: .rounded))
+                                        .foregroundStyle(.blue)
+
+                                    Text("pieces")
+                                        .font(.system(size: 20, weight: .heavy, design: .rounded))
+                                        .foregroundStyle(.primary)
+                                }
+                                .frame(maxWidth: .infinity)
                             }
                         }
+                        .buttonStyle(SpringScaleButtonStyle())
                     }
-                    .buttonStyle(.plain)
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
-            .padding(20)
         }
+        .easyPuzzleBackground()
         .navigationTitle("Choose Level")
     }
 }

@@ -22,7 +22,6 @@ struct PuzzleSelectView: View {
 
     private let columns = [
         GridItem(.flexible(), spacing: 16),
-        GridItem(.flexible(), spacing: 16),
         GridItem(.flexible(), spacing: 16)
     ]
 
@@ -33,58 +32,68 @@ struct PuzzleSelectView: View {
     // MARK: - Body
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text("\(progressRepository.completionCount(pieceCount: level.pieceCount)) completed")
-                        .font(.headline)
+                        .font(.system(size: 20, weight: .heavy, design: .rounded))
                         .foregroundStyle(.secondary)
 
                     Spacer()
-
-                    PhotosPicker(selection: $selectedPhotoItem, matching: .images, photoLibrary: .shared()) {
-                        Label(isImportingPhoto ? "Importing..." : "Add Photo", systemImage: "photo.badge.plus")
-                            .font(.system(size: 16, weight: .bold, design: .rounded))
-                            .padding(.horizontal, 16)
-                            .padding(.vertical, 10)
-                            .background(
-                                Capsule(style: .continuous)
-                                    .fill(Color.blue.opacity(0.15))
-                            )
-                    }
-                    .disabled(isImportingPhoto)
                 }
                 .padding(.horizontal, 20)
+                .padding(.top, 8)
 
                 LazyVGrid(columns: columns, spacing: 16) {
+                    PhotosPicker(selection: $selectedPhotoItem, matching: .images, photoLibrary: .shared()) {
+                        SoftCard(minHeight: 190) {
+                            VStack(spacing: 10) {
+                                Image(systemName: isImportingPhoto ? "hourglass" : "photo.badge.plus")
+                                    .font(.system(size: 36, weight: .black))
+                                    .foregroundStyle(Color.blue.opacity(0.86))
+                                Text(isImportingPhoto ? "Importing..." : "Add Photo")
+                                    .font(.system(size: 22, weight: .black, design: .rounded))
+                                    .foregroundStyle(.primary)
+                                Text("Use your own picture")
+                                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                    }
+                    .disabled(isImportingPhoto)
+
                     ForEach(puzzles) { puzzle in
                         NavigationLink {
                             GameContainerView(puzzle: puzzle, level: level)
                         } label: {
-                            CardSurface {
-                                VStack(spacing: 10) {
+                            SoftCard(minHeight: 190) {
+                                VStack(alignment: .leading, spacing: 10) {
                                     PuzzlePreviewView(puzzle: puzzle)
                                         .environmentObject(puzzleRepository)
 
-                                    Text(puzzle.title)
-                                        .font(.system(size: 16, weight: .semibold, design: .rounded))
-                                        .foregroundStyle(.primary)
-                                        .multilineTextAlignment(.center)
-                                        .lineLimit(2)
+                                    HStack(alignment: .top, spacing: 8) {
+                                        Text(puzzle.title)
+                                            .font(.system(size: 18, weight: .heavy, design: .rounded))
+                                            .foregroundStyle(.primary)
+                                            .lineLimit(2)
 
-                                    if progressRepository.isCompleted(puzzleId: puzzle.id, pieceCount: level.pieceCount) {
-                                        Label("Done", systemImage: "checkmark.seal.fill")
-                                            .font(.caption)
-                                            .foregroundStyle(.green)
+                                        Spacer(minLength: 6)
+
+                                        if progressRepository.isCompleted(puzzleId: puzzle.id, pieceCount: level.pieceCount) {
+                                            BadgeView(kind: .done)
+                                        }
                                     }
                                 }
                             }
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(SpringScaleButtonStyle())
                     }
                 }
-                .padding(20)
+                .padding(.horizontal, 20)
+                .padding(.bottom, 20)
             }
         }
+        .easyPuzzleBackground()
         .navigationTitle("Pick a Puzzle")
         .task(id: selectedPhotoItem?.itemIdentifier) {
             await importSelectedPhotoIfNeeded()
@@ -143,16 +152,16 @@ private struct PuzzlePreviewView: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(.secondarySystemBackground))
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(Color.white.opacity(0.35))
 
             previewContent
-                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 96)
+        .frame(height: 108)
         .overlay(
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(Color.white.opacity(0.75), lineWidth: 1)
         )
     }
