@@ -25,40 +25,66 @@ struct GameContainerView: View {
 
     // MARK: - Body
     var body: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 4) {
-                Text(puzzle.title)
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                Text("\(level.pieceCount) pieces")
-                    .font(.headline)
-                    .foregroundStyle(.secondary)
-            }
-
-            GeometryReader { geometry in
-                ZStack {
-                    SpriteView(scene: scene)
-                        .ignoresSafeArea(edges: .bottom)
-                        .onAppear {
-                            configureScene(size: geometry.size)
-                        }
-                        .onChange(of: geometry.size) { newSize in
-                            configureScene(size: newSize)
-                        }
-
-                    if showCompletionBanner {
-                        Text("Great job!")
-                            .font(.system(size: 44, weight: .heavy, design: .rounded))
-                            .padding(.horizontal, 28)
-                            .padding(.vertical, 18)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                            .transition(.scale.combined(with: .opacity))
+        GeometryReader { geometry in
+            ZStack {
+                SpriteView(scene: scene)
+                    .ignoresSafeArea()
+                    .onAppear {
+                        configureScene(size: geometry.size)
                     }
+                    .onChange(of: geometry.size) { newSize in
+                        configureScene(size: newSize)
+                    }
+
+                VStack {
+                    HStack(spacing: 12) {
+                        Button {
+                            dismiss()
+                        } label: {
+                            Image(systemName: "chevron.left")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 40, height: 40)
+                                .background(.black.opacity(0.32), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+
+                        Spacer()
+
+                        if settingsRepository.settings.hintsEnabled {
+                            Button {
+                                scene.flashHint()
+                            } label: {
+                                Label("Hint", systemImage: "lightbulb.fill")
+                                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 10)
+                                    .background(
+                                        Capsule(style: .continuous)
+                                            .fill(Color.yellow.opacity(0.2))
+                                    )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, geometry.safeAreaInsets.top + 8)
+
+                if showCompletionBanner {
+                    Text("Great job!")
+                        .font(.system(size: 44, weight: .heavy, design: .rounded))
+                        .padding(.horizontal, 28)
+                        .padding(.vertical, 18)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .transition(.scale.combined(with: .opacity))
                 }
             }
         }
-        .padding(20)
-        .navigationTitle("Puzzle")
-        .navigationBarTitleDisplayMode(.inline)
+        .ignoresSafeArea(edges: .bottom)
+        .navigationBarBackButtonHidden(true)
+        .toolbar(.hidden, for: .navigationBar)
         .onAppear {
             didHandleCompletion = false
             showCompletionBanner = false
@@ -87,6 +113,7 @@ struct GameContainerView: View {
         let puzzleId = puzzle.id
         let pieceCount = level.pieceCount
         let sourceImage = puzzleRepository.loadGameImage(for: puzzle)
+        let hintsEnabled = settingsRepository.settings.hintsEnabled
 
         scene.size = resolvedSize
         scene.scaleMode = .resizeFill
@@ -96,7 +123,7 @@ struct GameContainerView: View {
             pieceCount: pieceCount,
             sceneSize: resolvedSize
         )
-        scene.configure(definition: definition, sourceImage: sourceImage)
+        scene.configure(definition: definition, sourceImage: sourceImage, hintsEnabled: hintsEnabled)
 
         scene.onPiecePlaced = { _ in
             guard settingsRepository.settings.soundEnabled else { return }

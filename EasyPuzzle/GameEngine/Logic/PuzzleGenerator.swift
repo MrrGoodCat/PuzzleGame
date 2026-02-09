@@ -8,72 +8,80 @@
 import Foundation
 import CoreGraphics
 
-/// Builds a grid puzzle layout and tray spawn positions from piece count.
+/// Builds a deterministic puzzle layout and spawn positions from piece count.
 enum PuzzleGenerator {
     private static let margin: CGFloat = 20
+    private static let topReserved: CGFloat = 90
     private static let trayGap: CGFloat = 10
+    private static let minimumTrayPieceSide: CGFloat = 34
 
     // MARK: - Public
     static func makeDefinition(puzzleId: String, pieceCount: Int, sceneSize: CGSize) -> PuzzleDefinition {
         let safeSceneSize = CGSize(width: max(sceneSize.width, 1), height: max(sceneSize.height, 1))
+        let playArea = makePlayArea(in: safeSceneSize)
         let grid = gridSize(for: pieceCount)
+        let boardAspect = CGFloat(grid.columns) / CGFloat(max(grid.rows, 1))
 
-        let sideTrayWidth = max(120, safeSceneSize.width * 0.16)
-        let bottomTrayHeight = max(140, safeSceneSize.height * 0.18)
-
-        var boardArea = CGRect(
-            x: sideTrayWidth + margin,
-            y: bottomTrayHeight + margin,
-            width: safeSceneSize.width - (sideTrayWidth * 2) - (margin * 2),
-            height: safeSceneSize.height - bottomTrayHeight - (margin * 2)
+        let boardMaxWidth = playArea.width * boardWidthScale(for: pieceCount)
+        let boardMaxHeight = playArea.height * 0.78
+        let proposedBoardSize = fittedBoardSize(
+            maxWidth: boardMaxWidth,
+            maxHeight: boardMaxHeight,
+            aspectRatio: boardAspect
         )
 
-        if boardArea.width <= 0 || boardArea.height <= 0 {
-            boardArea = CGRect(x: margin, y: margin * 2, width: safeSceneSize.width - margin * 2, height: safeSceneSize.height - margin * 3)
+        var boardSize = alignedBoardSize(
+            proposed: proposedBoardSize,
+            columns: grid.columns,
+            rows: grid.rows
+        )
+        var boardFrame = makeBoardFrame(
+            playArea: playArea,
+            boardSize: boardSize,
+            bottomTrayHeight: bottomTrayHeight(for: playArea.height)
+        )
+        var trays = makeTrays(playArea: playArea, boardFrame: boardFrame)
+
+        var tileSize = CGSize(
+            width: boardSize.width / CGFloat(grid.columns),
+            height: boardSize.height / CGFloat(grid.rows)
+        )
+
+        // Keep shrinking board proportionally until tray capacity is enough.
+        while totalCapacity(
+            pieceSide: max(tileSize.width, tileSize.height),
+            leftTray: trays.left,
+            rightTray: trays.right,
+            bottomTray: trays.bottom
+        ) < pieceCount && max(tileSize.width, tileSize.height) > minimumTrayPieceSide {
+            boardSize = alignedBoardSize(
+                proposed: CGSize(width: boardSize.width * 0.92, height: boardSize.height * 0.92),
+                columns: grid.columns,
+                rows: grid.rows
+            )
+            boardFrame = makeBoardFrame(
+                playArea: playArea,
+                boardSize: boardSize,
+                bottomTrayHeight: bottomTrayHeight(for: playArea.height)
+            )
+            trays = makeTrays(playArea: playArea, boardFrame: boardFrame)
+            tileSize = CGSize(
+                width: boardSize.width / CGFloat(grid.columns),
+                height: boardSize.height / CGFloat(grid.rows)
+            )
         }
-
-        let leftTray = CGRect(
-            x: margin,
-            y: bottomTrayHeight + margin,
-            width: sideTrayWidth - margin,
-            height: safeSceneSize.height - bottomTrayHeight - margin * 2
-        )
-        let rightTray = CGRect(
-            x: safeSceneSize.width - sideTrayWidth,
-            y: bottomTrayHeight + margin,
-            width: sideTrayWidth - margin,
-            height: safeSceneSize.height - bottomTrayHeight - margin * 2
-        )
-        let bottomTray = CGRect(
-            x: sideTrayWidth + margin,
-            y: margin,
-            width: safeSceneSize.width - (sideTrayWidth * 2) - (margin * 2),
-            height: bottomTrayHeight - margin
-        )
-
-        let maxPieceSide = min(boardArea.width / CGFloat(grid.columns), boardArea.height / CGFloat(grid.rows))
-        var pieceSide = maxPieceSide
-        while totalCapacity(pieceSide: pieceSide, leftTray: leftTray, rightTray: rightTray, bottomTray: bottomTray) < pieceCount && pieceSide > 34 {
-            pieceSide *= 0.92
-        }
-        pieceSide = floor(pieceSide)
-
-        let boardSize = CGSize(width: pieceSide * CGFloat(grid.columns), height: pieceSide * CGFloat(grid.rows))
-        let boardFrame = CGRect(
-            x: boardArea.midX - boardSize.width / 2,
-            y: boardArea.midY - boardSize.height / 2,
-            width: boardSize.width,
-            height: boardSize.height
-        )
 
         let startPositions = startPositions(
             count: pieceCount,
-            pieceSide: pieceSide,
-            leftTray: leftTray,
-            rightTray: rightTray,
-            bottomTray: bottomTray,
-            fallback: boardArea
+            pieceSide: max(tileSize.width, tileSize.height),
+            leftTray: trays.left,
+            rightTray: trays.right,
+            bottomTray: trays.bottom,
+            fallback: boardFrame.insetBy(dx: -margin * 0.5, dy: -margin * 0.5)
         )
+
+        let puzzleSeed = deterministicSeed(puzzleId: puzzleId, pieceCount: pieceCount)
+        let edges = buildEdgeMatrix(rows: grid.rows, columns: grid.columns, seed: puzzleSeed)
 
         var pieces: [PuzzlePieceDefinition] = []
         pieces.reserveCapacity(pieceCount)
@@ -81,13 +89,16 @@ enum PuzzleGenerator {
         for index in 0..<pieceCount {
             let row = index / grid.columns
             let column = index % grid.columns
+
+            // Scene coordinates are bottom-left based; row=0 is top row.
             let targetFrame = CGRect(
-                x: boardFrame.minX + CGFloat(column) * pieceSide,
-                y: boardFrame.maxY - CGFloat(row + 1) * pieceSide,
-                width: pieceSide,
-                height: pieceSide
+                x: boardFrame.minX + CGFloat(column) * tileSize.width,
+                y: boardFrame.maxY - CGFloat(row + 1) * tileSize.height,
+                width: tileSize.width,
+                height: tileSize.height
             )
 
+            // Image coordinates for cropping are top-left based; row=0 maps to top strip.
             let normalizedCropRect = CGRect(
                 x: CGFloat(column) / CGFloat(grid.columns),
                 y: CGFloat(row) / CGFloat(grid.rows),
@@ -95,10 +106,20 @@ enum PuzzleGenerator {
                 height: 1.0 / CGFloat(grid.rows)
             )
 
+            let edge = edges[index]
             pieces.append(
                 PuzzlePieceDefinition(
                     id: "\(puzzleId)-\(index)",
                     index: index,
+                    row: row,
+                    col: column,
+                    rows: grid.rows,
+                    cols: grid.columns,
+                    topEdge: edge.top,
+                    rightEdge: edge.right,
+                    bottomEdge: edge.bottom,
+                    leftEdge: edge.left,
+                    seed: Int(truncatingIfNeeded: puzzleSeed),
                     targetFrame: targetFrame,
                     initialPosition: startPositions[index],
                     initialRotation: 0,
@@ -108,7 +129,12 @@ enum PuzzleGenerator {
             )
         }
 
-        return PuzzleDefinition(puzzleId: puzzleId, pieceCount: pieceCount, boardSize: boardSize, pieces: pieces)
+        return PuzzleDefinition(
+            puzzleId: puzzleId,
+            pieceCount: pieceCount,
+            boardSize: boardSize,
+            pieces: pieces
+        )
     }
 
     // MARK: - Grid
@@ -125,6 +151,170 @@ enum PuzzleGenerator {
             let rows = max(2, Int(ceil(Double(pieceCount) / Double(columns))))
             return (columns, rows)
         }
+    }
+
+    private static func alignedBoardSize(proposed: CGSize, columns: Int, rows: Int) -> CGSize {
+        let cols = CGFloat(max(columns, 1))
+        let rs = CGFloat(max(rows, 1))
+
+        let alignedWidth = floor(max(proposed.width, cols) / cols) * cols
+        let alignedHeight = floor(max(proposed.height, rs) / rs) * rs
+
+        return CGSize(width: max(alignedWidth, cols), height: max(alignedHeight, rs))
+    }
+
+    private static func boardWidthScale(for pieceCount: Int) -> CGFloat {
+        switch pieceCount {
+        case ...6:
+            return 0.58
+        case 7...9:
+            return 0.56
+        default:
+            return 0.52
+        }
+    }
+
+    private static func bottomTrayHeight(for sceneHeight: CGFloat) -> CGFloat {
+        max(96, sceneHeight * 0.14)
+    }
+
+    private static func fittedBoardSize(maxWidth: CGFloat, maxHeight: CGFloat, aspectRatio: CGFloat) -> CGSize {
+        guard maxWidth > 0, maxHeight > 0, aspectRatio > 0 else {
+            return CGSize(width: 1, height: 1)
+        }
+
+        let constrainedByWidth = maxWidth / maxHeight <= aspectRatio
+        if constrainedByWidth {
+            return CGSize(width: maxWidth, height: maxWidth / aspectRatio)
+        }
+
+        return CGSize(width: maxHeight * aspectRatio, height: maxHeight)
+    }
+
+    private static func makePlayArea(in sceneSize: CGSize) -> CGRect {
+        let width = max(1, sceneSize.width - margin * 2)
+        let height = max(1, sceneSize.height - margin * 2 - topReserved)
+        return CGRect(x: margin, y: margin, width: width, height: height)
+    }
+
+    private static func makeBoardFrame(playArea: CGRect, boardSize: CGSize, bottomTrayHeight: CGFloat) -> CGRect {
+        let boardZoneMinY = playArea.minY + bottomTrayHeight + trayGap
+        let boardZoneMaxY = max(boardZoneMinY, playArea.maxY)
+        let boardZone = CGRect(
+            x: playArea.minX,
+            y: boardZoneMinY,
+            width: max(1, playArea.width),
+            height: max(1, boardZoneMaxY - boardZoneMinY)
+        )
+
+        let origin = CGPoint(
+            x: round(playArea.midX - boardSize.width * 0.5),
+            y: round(boardZone.midY - boardSize.height * 0.5)
+        )
+
+        return CGRect(origin: origin, size: boardSize)
+    }
+
+    private static func makeTrays(playArea: CGRect, boardFrame: CGRect) -> (left: CGRect, right: CGRect, bottom: CGRect) {
+        let bottomHeight = bottomTrayHeight(for: playArea.height)
+        let bottom = CGRect(
+            x: playArea.minX,
+            y: playArea.minY,
+            width: max(1, playArea.width),
+            height: max(1, bottomHeight)
+        )
+
+        let sideY = bottom.maxY + trayGap
+        let sideHeight = max(1, playArea.maxY - sideY)
+        let left = CGRect(
+            x: playArea.minX,
+            y: sideY,
+            width: max(0, boardFrame.minX - playArea.minX - trayGap),
+            height: sideHeight
+        )
+        let right = CGRect(
+            x: boardFrame.maxX + trayGap,
+            y: sideY,
+            width: max(0, playArea.maxX - (boardFrame.maxX + trayGap)),
+            height: sideHeight
+        )
+
+        return (left: left, right: right, bottom: bottom)
+    }
+
+    // MARK: - Edges
+    private struct PieceEdges {
+        var top: PuzzlePieceDefinition.EdgeType = .flat
+        var right: PuzzlePieceDefinition.EdgeType = .flat
+        var bottom: PuzzlePieceDefinition.EdgeType = .flat
+        var left: PuzzlePieceDefinition.EdgeType = .flat
+    }
+
+    private static func buildEdgeMatrix(rows: Int, columns: Int, seed: UInt64) -> [PieceEdges] {
+        var rng = SeededGenerator(seed: seed)
+        let count = rows * columns
+        var matrix = Array(repeating: PieceEdges(), count: count)
+
+        for row in 0..<rows {
+            for col in 0..<columns {
+                let index = row * columns + col
+
+                if col < columns - 1 {
+                    let rightIndex = row * columns + (col + 1)
+                    let edge: PuzzlePieceDefinition.EdgeType = rng.nextBool() ? .out : .`in`
+                    matrix[index].right = edge
+                    matrix[rightIndex].left = complement(of: edge)
+                }
+
+                if row < rows - 1 {
+                    let bottomIndex = (row + 1) * columns + col
+                    let edge: PuzzlePieceDefinition.EdgeType = rng.nextBool() ? .out : .`in`
+                    matrix[index].bottom = edge
+                    matrix[bottomIndex].top = complement(of: edge)
+                }
+            }
+        }
+
+        return matrix
+    }
+
+    private static func complement(of edge: PuzzlePieceDefinition.EdgeType) -> PuzzlePieceDefinition.EdgeType {
+        switch edge {
+        case .flat:
+            return .flat
+        case .`in`:
+            return .out
+        case .out:
+            return .`in`
+        }
+    }
+
+    // MARK: - Deterministic RNG
+    private struct SeededGenerator {
+        private var state: UInt64
+
+        init(seed: UInt64) {
+            state = seed == 0 ? 0x9E3779B97F4A7C15 : seed
+        }
+
+        mutating func nextBool() -> Bool {
+            (nextUInt64() & 1) == 0
+        }
+
+        mutating func nextUInt64() -> UInt64 {
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return state
+        }
+    }
+
+    private static func deterministicSeed(puzzleId: String, pieceCount: Int) -> UInt64 {
+        let text = "\(puzzleId)|\(pieceCount)"
+        var hash: UInt64 = 1469598103934665603
+        for byte in text.utf8 {
+            hash ^= UInt64(byte)
+            hash &*= 1099511628211
+        }
+        return hash
     }
 
     // MARK: - Trays

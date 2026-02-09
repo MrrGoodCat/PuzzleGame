@@ -8,8 +8,9 @@
 import Foundation
 import UIKit
 import SpriteKit
+import CoreGraphics
 
-/// Creates SpriteKit textures by cropping source image regions.
+/// Legacy rectangular texture utility kept for non-jigsaw previews.
 enum PieceTextureFactory {
     // MARK: - Public
     static func texture(from sourceImage: UIImage, normalizedCropRect: CGRect) -> SKTexture {
@@ -18,23 +19,25 @@ enum PieceTextureFactory {
             return fallbackTexture()
         }
 
-        let clamped = clamp(rect: normalizedCropRect)
-        let pixelRect = CGRect(
-            x: clamped.minX * CGFloat(cgImage.width),
-            y: clamped.minY * CGFloat(cgImage.height),
-            width: clamped.width * CGFloat(cgImage.width),
-            height: clamped.height * CGFloat(cgImage.height)
+        let imageRect = CGRect(x: 0, y: 0, width: CGFloat(cgImage.width), height: CGFloat(cgImage.height))
+        let cropRect = CGRect(
+            x: normalizedCropRect.minX * imageRect.width,
+            y: normalizedCropRect.minY * imageRect.height,
+            width: normalizedCropRect.width * imageRect.width,
+            height: normalizedCropRect.height * imageRect.height
         )
         .integral
-        .intersection(CGRect(x: 0, y: 0, width: CGFloat(cgImage.width), height: CGFloat(cgImage.height)))
+        .intersection(imageRect)
 
-        guard pixelRect.width > 0,
-              pixelRect.height > 0,
-              let cropped = cgImage.cropping(to: pixelRect) else {
-            return SKTexture(cgImage: cgImage)
+        guard cropRect.width > 0,
+              cropRect.height > 0,
+              let cropped = cgImage.cropping(to: cropRect) else {
+            return fallbackTexture()
         }
 
-        return SKTexture(cgImage: cropped)
+        let texture = SKTexture(image: UIImage(cgImage: cropped))
+        texture.filteringMode = .linear
+        return texture
     }
 
     static func fallbackTexture() -> SKTexture {
@@ -49,7 +52,10 @@ enum PieceTextureFactory {
             path.lineWidth = 4
             path.stroke()
         }
-        return SKTexture(image: image)
+
+        let texture = SKTexture(image: image)
+        texture.filteringMode = .linear
+        return texture
     }
 
     // MARK: - Helpers
@@ -58,19 +64,11 @@ enum PieceTextureFactory {
             return image
         }
 
-        let renderer = UIGraphicsImageRenderer(size: image.size)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: image.size, format: format)
         return renderer.image { _ in
             image.draw(in: CGRect(origin: .zero, size: image.size))
         }
-    }
-
-    private static func clamp(rect: CGRect) -> CGRect {
-        let x = min(max(rect.origin.x, 0), 1)
-        let y = min(max(rect.origin.y, 0), 1)
-        let maxWidth = 1 - x
-        let maxHeight = 1 - y
-        let width = min(max(rect.size.width, 0), maxWidth)
-        let height = min(max(rect.size.height, 0), maxHeight)
-        return CGRect(x: x, y: y, width: width, height: height)
     }
 }
