@@ -21,10 +21,15 @@ struct GameContainerView: View {
     let level: PuzzleLevel
 
     @State private var scene = PuzzleScene(size: CGSize(width: 700, height: 700))
-    @State private var currentPuzzle: PuzzleImage
+    @State private var sceneKey = UUID()
+    @State private var activePuzzleId: String
+    @State private var activePuzzle: PuzzleImage
+    @State private var activePieceCount: Int
+    @State private var sessionStreakInLevel: Int
     @State private var didHandleCompletion = false
     @State private var showCelebration = false
     @State private var showUnlockBanner = false
+    @State private var unlockBannerMessage = "Next level unlocked!"
     @State private var celebrationMessage = "Great job!"
     @State private var isFinalCelebration = false
     @State private var sparklePhase: CGFloat = 0
@@ -33,7 +38,10 @@ struct GameContainerView: View {
     init(puzzle: PuzzleImage, level: PuzzleLevel) {
         self.puzzle = puzzle
         self.level = level
-        _currentPuzzle = State(initialValue: puzzle)
+        _activePuzzleId = State(initialValue: puzzle.id)
+        _activePuzzle = State(initialValue: puzzle)
+        _activePieceCount = State(initialValue: level.pieceCount)
+        _sessionStreakInLevel = State(initialValue: 0)
     }
 
     // MARK: - Body
@@ -41,20 +49,13 @@ struct GameContainerView: View {
         GeometryReader { geometry in
             ZStack {
                 SpriteView(scene: scene)
+                    .id(sceneKey)
                     .ignoresSafeArea()
                     .onAppear {
-                        configureScene(size: geometry.size)
+                        rebuildScene(size: geometry.size)
                     }
                     .onChange(of: geometry.size) { newSize in
-                        configureScene(size: newSize)
-                    }
-                    .onChange(of: currentPuzzle.id) { _ in
-                        didHandleCompletion = false
-                        withAnimation(.easeOut(duration: 0.2)) {
-                            showCelebration = false
-                            showUnlockBanner = false
-                        }
-                        configureScene(size: geometry.size)
+                        rebuildScene(size: newSize)
                     }
 
                 LinearGradient(
@@ -77,7 +78,7 @@ struct GameContainerView: View {
                         } label: {
                             Label("Back", systemImage: "chevron.left")
                         }
-                        .buttonStyle(PillButtonStyle(tint: .blue, minHeight: 50))
+                        .buttonStyle(GameFloatingCapsuleButtonStyle(tint: .blue))
 
                         Spacer()
 
@@ -87,40 +88,24 @@ struct GameContainerView: View {
                             } label: {
                                 Label("Hint", systemImage: "lightbulb.fill")
                             }
-                            .buttonStyle(PillButtonStyle(tint: .orange, minHeight: 50))
+                            .buttonStyle(GameFloatingCapsuleButtonStyle(tint: .orange))
                         }
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 24, style: .continuous)
-                            .fill(.ultraThinMaterial)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                    .fill(Color.white.opacity(0.10))
-                            )
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                    .stroke(Color.white.opacity(0.4), lineWidth: 1)
-                            )
-                    )
                     Spacer()
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, geometry.safeAreaInsets.top + 8)
+                .zIndex(2)
 
                 if showUnlockBanner {
                     VStack {
                         HStack(spacing: 10) {
                             Image(systemName: "sparkles")
                                 .foregroundStyle(.yellow)
-                            Text("Next level unlocked!")
+                            Text(unlockBannerMessage)
                                 .font(.system(size: 16, weight: .bold, design: .rounded))
-                            Button("Back to Puzzles") {
-                                cancelPendingTransition()
-                                dismiss()
-                            }
-                            .buttonStyle(PillButtonStyle(tint: .blue, minHeight: 38))
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
@@ -148,28 +133,26 @@ struct GameContainerView: View {
         .ignoresSafeArea(edges: .bottom)
         .navigationBarBackButtonHidden(true)
         .toolbar(.hidden, for: .navigationBar)
-        .onAppear {
-            didHandleCompletion = false
-            showCelebration = false
-            showUnlockBanner = false
-            currentPuzzle = puzzle
-        }
         .onDisappear {
             cancelPendingTransition()
         }
     }
 
     // MARK: - Scene
-    private func configureScene(size: CGSize) {
+    private func rebuildScene(size: CGSize) {
+        scene = makeScene(size: size)
+    }
+
+    private func makeScene(size: CGSize) -> PuzzleScene {
         let resolvedSize = size == .zero ? CGSize(width: 700, height: 700) : size
-        let puzzleId = currentPuzzle.id
-        let pieceCount = level.pieceCount
-        let sourceImage = puzzleRepository.loadGameImage(for: currentPuzzle)
+        let pieceCount = activePieceCount
+        let puzzleId = activePuzzleId
+        let sourceImage = puzzleRepository.loadGameImage(for: activePuzzle)
         let hintsEnabled = settingsRepository.settings.hintsEnabled
         let rotationMode = settingsRepository.settings.rotationMode
 
-        scene.size = resolvedSize
-        scene.scaleMode = .resizeFill
+        let nextScene = PuzzleScene(size: resolvedSize)
+        nextScene.scaleMode = .resizeFill
 
         let definition = PuzzleGenerator.makeDefinition(
             puzzleId: puzzleId,
@@ -177,30 +160,41 @@ struct GameContainerView: View {
             sceneSize: resolvedSize,
             rotationMode: rotationMode
         )
-        scene.configure(
+        nextScene.configure(
             definition: definition,
             sourceImage: sourceImage,
             hintsEnabled: hintsEnabled,
             rotationMode: rotationMode
         )
 
-        scene.onPiecePlaced = { _ in
+        nextScene.onPiecePlaced = { _ in
             guard settingsRepository.settings.soundEnabled else { return }
             let generator = UIImpactFeedbackGenerator(style: .light)
             generator.impactOccurred()
         }
 
-        scene.onPuzzleCompleted = {
+        nextScene.onPuzzleCompleted = {
             handlePuzzleCompleted(puzzleId: puzzleId, pieceCount: pieceCount)
         }
+
+        return nextScene
+    }
+
+    private func prepareForNextPuzzleTransition(size: CGSize) {
+        didHandleCompletion = false
+        withAnimation(.easeOut(duration: 0.2)) {
+            showCelebration = false
+            showUnlockBanner = false
+        }
+        rebuildScene(size: size)
     }
 
     private func handlePuzzleCompleted(puzzleId: String, pieceCount: Int) {
-        guard puzzleId == currentPuzzle.id, !didHandleCompletion else { return }
+        guard puzzleId == activePuzzleId, pieceCount == activePieceCount, !didHandleCompletion else { return }
         didHandleCompletion = true
 
         let totalPuzzlesInLevel = puzzleRepository.getPuzzles(pieceCount: pieceCount).count
-        let update = progressRepository.markCompleted(
+        _ = progressRepository.markCompleted(
             puzzleId: puzzleId,
             pieceCount: pieceCount,
             totalPuzzlesInLevel: totalPuzzlesInLevel
@@ -210,38 +204,159 @@ struct GameContainerView: View {
             AudioServicesPlaySystemSound(1108)
         }
 
-        isFinalCelebration = update.didReachFinalLevelCompletion
-        celebrationMessage = update.didReachFinalLevelCompletion ? "Puzzle Champion!" : "Great job!"
         sparklePhase = 0
+        let nextSessionStreakInLevel = sessionStreakInLevel + 1
+        sessionStreakInLevel = nextSessionStreakInLevel
+        let nextAction = decideNextAfterCompletion(
+            currentPieceCount: pieceCount,
+            completedPuzzleId: puzzleId,
+            sessionStreakInCurrentLevel: nextSessionStreakInLevel
+        )
 
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
-            showCelebration = true
-            showUnlockBanner = update.didUnlockNextLevel
+        switch nextAction {
+        case .finishedLastLevel:
+            isFinalCelebration = true
+            celebrationMessage = "Puzzle Champion!"
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                showCelebration = true
+                showUnlockBanner = false
+            }
+            withAnimation(.easeOut(duration: 0.8)) {
+                sparklePhase = 1
+            }
+        case .levelUp(let nextPieceCount, _):
+            isFinalCelebration = false
+            celebrationMessage = "Great job!"
+            unlockBannerMessage = "Level Up! \(nextPieceCount) Pieces"
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                showCelebration = true
+                showUnlockBanner = true
+            }
+            withAnimation(.easeOut(duration: 0.8)) {
+                sparklePhase = 1
+            }
+            scheduleNextStep(action: nextAction)
+        case .continueSameLevel:
+            isFinalCelebration = false
+            celebrationMessage = "Great job!"
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                showCelebration = true
+                showUnlockBanner = false
+            }
+            withAnimation(.easeOut(duration: 0.8)) {
+                sparklePhase = 1
+            }
+            scheduleNextStep(action: nextAction)
         }
-
-        withAnimation(.easeOut(duration: 0.8)) {
-            sparklePhase = 1
-        }
-
-        scheduleNextStep()
     }
 
-    private func scheduleNextStep() {
+    private func decideNextAfterCompletion(
+        currentPieceCount: Int,
+        completedPuzzleId: String,
+        sessionStreakInCurrentLevel: Int
+    ) -> NextAction {
+        if currentPieceCount == lastLevelPieceCount {
+            let allPuzzles = puzzleRepository.getPuzzles(pieceCount: currentPieceCount)
+            let completedIds = progressRepository.completedPuzzleIds(pieceCount: currentPieceCount)
+            let isLastLevelCompleted = !allPuzzles.isEmpty && allPuzzles.allSatisfy { completedIds.contains($0.id) }
+            if isLastLevelCompleted {
+                return .finishedLastLevel
+            }
+
+            if let nextPuzzleId = randomPuzzleId(pieceCount: currentPieceCount, excludingPuzzleId: completedPuzzleId) {
+                return .continueSameLevel(nextPuzzleId: nextPuzzleId)
+            }
+
+            return .finishedLastLevel
+        }
+
+        if sessionStreakInCurrentLevel >= 3,
+           let nextPieceCount = progressRepository.nextLevel(after: currentPieceCount),
+           let nextPuzzleId = randomPuzzleId(pieceCount: nextPieceCount, excludingPuzzleId: nil) {
+            return .levelUp(nextPieceCount: nextPieceCount, nextPuzzleId: nextPuzzleId)
+        }
+
+        if let nextPuzzleId = randomPuzzleId(pieceCount: currentPieceCount, excludingPuzzleId: completedPuzzleId) {
+            return .continueSameLevel(nextPuzzleId: nextPuzzleId)
+        }
+
+        if let nextPuzzleId = randomPuzzleId(pieceCount: currentPieceCount, excludingPuzzleId: nil) {
+            return .continueSameLevel(nextPuzzleId: nextPuzzleId)
+        }
+
+        return .finishedLastLevel
+    }
+
+    private func scheduleNextStep(action: NextAction) {
+        if case .finishedLastLevel = action {
+            return
+        }
+
         cancelPendingTransition()
+        let delay: TimeInterval
+        switch action {
+        case .levelUp:
+            delay = 1.05
+        case .continueSameLevel:
+            delay = 0.85
+        case .finishedLastLevel:
+            delay = 0.85
+        }
+
         let workItem = DispatchWorkItem {
             withAnimation(.easeOut(duration: 0.2)) {
                 showCelebration = false
                 showUnlockBanner = false
             }
 
-            if let nextPuzzle = nextPuzzleInCurrentLevel() {
-                currentPuzzle = nextPuzzle
-            } else {
-                dismiss()
+            switch action {
+            case .continueSameLevel(let nextPuzzleId):
+                guard let nextPuzzle = puzzleForLevel(pieceCount: activePieceCount, puzzleId: nextPuzzleId) else {
+                    didHandleCompletion = false
+                    return
+                }
+                activePuzzle = nextPuzzle
+                activePuzzleId = nextPuzzle.id
+            case .levelUp(let nextPieceCount, let nextPuzzleId):
+                guard let nextPuzzle = puzzleForLevel(pieceCount: nextPieceCount, puzzleId: nextPuzzleId) else {
+                    didHandleCompletion = false
+                    return
+                }
+                activePieceCount = nextPieceCount
+                sessionStreakInLevel = 0
+                activePuzzle = nextPuzzle
+                activePuzzleId = nextPuzzle.id
+            case .finishedLastLevel:
+                didHandleCompletion = false
+                return
             }
+
+            sceneKey = UUID()
+            prepareForNextPuzzleTransition(size: scene.size)
         }
+
         pendingTransition = workItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0, execute: workItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: workItem)
+    }
+
+    private func randomPuzzleId(pieceCount: Int, excludingPuzzleId: String?) -> String? {
+        let puzzles = puzzleRepository.getPuzzles(pieceCount: pieceCount)
+        guard !puzzles.isEmpty else { return nil }
+
+        let completedIds = progressRepository.completedPuzzleIds(pieceCount: pieceCount)
+        let uncompleted = puzzles.filter { puzzle in
+            !completedIds.contains(puzzle.id) && puzzle.id != excludingPuzzleId
+        }
+        if let randomUncompleted = uncompleted.randomElement() {
+            return randomUncompleted.id
+        }
+
+        let fallbackCandidates = puzzles.filter { $0.id != excludingPuzzleId }
+        return (fallbackCandidates.isEmpty ? puzzles : fallbackCandidates).randomElement()?.id
+    }
+
+    private func puzzleForLevel(pieceCount: Int, puzzleId: String) -> PuzzleImage? {
+        puzzleRepository.getPuzzles(pieceCount: pieceCount).first(where: { $0.id == puzzleId })
     }
 
     private func cancelPendingTransition() {
@@ -249,14 +364,41 @@ struct GameContainerView: View {
         pendingTransition = nil
     }
 
-    private func nextPuzzleInCurrentLevel() -> PuzzleImage? {
-        let puzzles = puzzleRepository.getPuzzles(pieceCount: level.pieceCount)
-        guard let currentIndex = puzzles.firstIndex(where: { $0.id == currentPuzzle.id }) else {
-            return puzzles.first
-        }
-        let nextIndex = currentIndex + 1
-        guard nextIndex < puzzles.count else { return nil }
-        return puzzles[nextIndex]
+    private var lastLevelPieceCount: Int {
+        PuzzleLevel.allLevels.map(\.pieceCount).max() ?? 20
+    }
+
+    private enum NextAction {
+        case continueSameLevel(nextPuzzleId: String)
+        case levelUp(nextPieceCount: Int, nextPuzzleId: String)
+        case finishedLastLevel
+    }
+}
+
+private struct GameFloatingCapsuleButtonStyle: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .heavy, design: .rounded))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 40)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .fill(tint.opacity(0.20))
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .stroke(Color.white.opacity(0.35), lineWidth: 1)
+                    )
+            )
+            .shadow(color: Color.black.opacity(0.12), radius: 6, y: 3)
+            .scaleEffect(configuration.isPressed ? 0.95 : 1.0)
+            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }
 

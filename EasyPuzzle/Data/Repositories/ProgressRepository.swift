@@ -86,13 +86,39 @@ final class ProgressRepository: ObservableObject {
         )
     }
 
-    func markCompleted(puzzleId: String, pieceCount: Int) {
-        _ = markCompleted(puzzleId: puzzleId, pieceCount: pieceCount, totalPuzzlesInLevel: 0)
+    @discardableResult
+    func markCompleted(puzzleId: String, pieceCount: Int) -> CompletionUpdate {
+        markCompleted(puzzleId: puzzleId, pieceCount: pieceCount, totalPuzzlesInLevel: 0)
+    }
+
+    func removePuzzleFromProgress(puzzleId: String, pieceCount: Int) {
+        let key = String(pieceCount)
+        let existingIds = Self.deduplicated(progress.completedPuzzleIdsByLevel[key, default: []])
+        let updatedIds = existingIds.filter { $0 != puzzleId }
+        guard updatedIds.count != existingIds.count else { return }
+
+        var updated = progress
+        if updatedIds.isEmpty {
+            updated.completedPuzzleIdsByLevel.removeValue(forKey: key)
+            updated.completedCountByLevel.removeValue(forKey: key)
+        } else {
+            updated.completedPuzzleIdsByLevel[key] = updatedIds
+            updated.completedCountByLevel[key] = updatedIds.count
+        }
+
+        updated.totalUniqueCompletions = Self.totalUniqueCompletions(in: updated)
+        progress = updated
+        persist()
     }
 
     func completionCount(pieceCount: Int) -> Int {
         let key = String(pieceCount)
         return Self.deduplicated(progress.completedPuzzleIdsByLevel[key, default: []]).count
+    }
+
+    func completedPuzzleIds(pieceCount: Int) -> Set<String> {
+        let key = String(pieceCount)
+        return Set(Self.deduplicated(progress.completedPuzzleIdsByLevel[key, default: []]))
     }
 
     func earnedStickerIds() -> [String] {

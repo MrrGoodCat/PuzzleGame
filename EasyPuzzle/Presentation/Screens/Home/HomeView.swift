@@ -43,37 +43,42 @@ struct HomeView: View {
             }
             .buttonStyle(SpringScaleButtonStyle())
 
-            Button(action: {}) {
-                BigButtonLabel(
-                    title: isHoldingParents ? "Hold..." : "Parents",
-                    systemImageName: "lock.fill"
+            HStack(spacing: 10) {
+                Button(action: {}) {
+                    Image(systemName: isHoldingParents ? "lock.open.fill" : "lock.fill")
+                        .font(.system(size: 18, weight: .black))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(HomeAccessoryButtonStyle(tint: .blue))
+                .onLongPressGesture(
+                    minimumDuration: 1.0,
+                    maximumDistance: 24,
+                    pressing: { pressing in
+                        isHoldingParents = pressing
+                    },
+                    perform: {
+                        showParentSettings = true
+                    }
                 )
-            }
-            .buttonStyle(SpringScaleButtonStyle())
-            .onLongPressGesture(
-                minimumDuration: 1.0,
-                maximumDistance: 24,
-                pressing: { pressing in
-                    isHoldingParents = pressing
-                },
-                perform: {
+                #if DEBUG
+                .onTapGesture(count: 2) {
                     showParentSettings = true
                 }
-            )
-            #if DEBUG
-            .onTapGesture(count: 2) {
-                showParentSettings = true
-            }
-            #endif
-            .accessibilityHint("Press and hold for parent settings")
+                #endif
+                .accessibilityLabel("Parent Settings")
+                .accessibilityHint("Press and hold")
 
-            NavigationLink {
-                StickerAlbumView()
-            } label: {
-                Label("Stickers", systemImage: "star.circle.fill")
-                    .frame(maxWidth: .infinity)
+                NavigationLink {
+                    StickerAlbumView()
+                } label: {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 18, weight: .black))
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(HomeAccessoryButtonStyle(tint: .orange))
+                .accessibilityLabel("Stickers")
             }
-            .buttonStyle(PillButtonStyle(tint: .orange, minHeight: 52))
+            .frame(maxWidth: .infinity, alignment: .trailing)
 
             Spacer(minLength: 12)
         }
@@ -85,6 +90,30 @@ struct HomeView: View {
                 ParentSettingsView()
             }
         }
+    }
+}
+
+private struct HomeAccessoryButtonStyle: ButtonStyle {
+    let tint: Color
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .foregroundStyle(tint.opacity(0.80))
+            .background(
+                Circle()
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        Circle()
+                            .fill(tint.opacity(0.08))
+                    )
+                    .overlay(
+                        Circle()
+                            .stroke(Color.white.opacity(0.42), lineWidth: 1)
+                    )
+            )
+            .shadow(color: Color.black.opacity(0.08), radius: 4, x: 0, y: 2)
+            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .animation(.spring(response: 0.24, dampingFraction: 0.72), value: configuration.isPressed)
     }
 }
 

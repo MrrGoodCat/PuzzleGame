@@ -72,20 +72,28 @@ final class PieceNode: SKSpriteNode {
 
         let overlayPath = outlinePathInNode
 
-        let shadow = SKShapeNode(path: overlayPath)
-        shadow.strokeColor = SKColor.black.withAlphaComponent(0.22)
-        shadow.lineWidth = 3.8
-        shadow.fillColor = .clear
-        shadow.position = CGPoint(x: 2, y: -2)
-        shadow.zPosition = 1
-        addChild(shadow)
+        let dropShadow = SKShapeNode(path: overlayPath)
+        dropShadow.strokeColor = SKColor.black.withAlphaComponent(0.12)
+        dropShadow.lineWidth = 1.8
+        dropShadow.fillColor = .clear
+        dropShadow.position = CGPoint(x: 0.8, y: -0.8)
+        dropShadow.zPosition = 1
+        addChild(dropShadow)
 
-        let border = SKShapeNode(path: overlayPath)
-        border.strokeColor = SKColor.white.withAlphaComponent(0.9)
-        border.lineWidth = 3.2
-        border.fillColor = .clear
-        border.zPosition = 2
-        addChild(border)
+        let outerEdge = SKShapeNode(path: overlayPath)
+        outerEdge.strokeColor = SKColor.black.withAlphaComponent(0.22)
+        outerEdge.lineWidth = 1.6
+        outerEdge.fillColor = .clear
+        outerEdge.zPosition = 2
+        addChild(outerEdge)
+
+        let innerHighlight = SKShapeNode(path: overlayPath)
+        innerHighlight.strokeColor = SKColor.white.withAlphaComponent(0.13)
+        innerHighlight.lineWidth = 0.9
+        innerHighlight.fillColor = .clear
+        innerHighlight.position = CGPoint(x: -1.0, y: 1.0)
+        innerHighlight.zPosition = 3
+        addChild(innerHighlight)
     }
 
     required init?(coder aDecoder: NSCoder) {

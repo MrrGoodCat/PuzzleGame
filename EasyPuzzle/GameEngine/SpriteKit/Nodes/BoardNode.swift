@@ -12,7 +12,7 @@ import CoreGraphics
 final class BoardNode: SKNode {
     private var slotNodes: [String: SKShapeNode] = [:]
     private let hintsEnabled: Bool
-    private let baseSlotLineWidth: CGFloat = 3.4
+    private let baseSlotLineWidth: CGFloat = 1.4
 
     // MARK: - Init
     init(boardFrame: CGRect, pieceDefinitions: [PuzzlePieceDefinition], hintsEnabled: Bool) {
@@ -52,9 +52,9 @@ final class BoardNode: SKNode {
             let boardLocalPath = JigsawPathFactory.makePath(pieceDef: piece, tileRect: tileRect)
 
             let slot = SKShapeNode(path: boardLocalPath)
-            slot.strokeColor = SKColor.white.withAlphaComponent(0.42)
+            slot.strokeColor = SKColor.black.withAlphaComponent(0.22)
             slot.lineWidth = baseSlotLineWidth
-            slot.fillColor = SKColor.white.withAlphaComponent(0.06)
+            slot.fillColor = SKColor.white.withAlphaComponent(0.02)
             slot.zPosition = 2
             addChild(slot)
 
@@ -70,15 +70,15 @@ final class BoardNode: SKNode {
     func highlightSlot(pieceId: String?, pulse: Bool = false) {
         for slot in slotNodes.values {
             slot.removeAction(forKey: "hint-pulse")
-            slot.strokeColor = SKColor.white.withAlphaComponent(0.42)
+            slot.strokeColor = SKColor.black.withAlphaComponent(0.22)
             slot.lineWidth = baseSlotLineWidth
             slot.alpha = 1.0
         }
 
         guard hintsEnabled, let pieceId, let slot = slotNodes[pieceId] else { return }
 
-        slot.strokeColor = SKColor.cyan.withAlphaComponent(0.95)
-        slot.lineWidth = 4.0
+        slot.strokeColor = SKColor.cyan.withAlphaComponent(0.44)
+        slot.lineWidth = 2.0
 
         if pulse {
             let fadeOut = SKAction.fadeAlpha(to: 0.35, duration: 0.35)

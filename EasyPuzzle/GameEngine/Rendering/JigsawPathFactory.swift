@@ -19,10 +19,8 @@ enum JigsawPathFactory {
     }
 
     private struct Metrics {
-        let tabRadius: CGFloat
-        let neckWidth: CGFloat
-        let shoulderDepth: CGFloat
-        let apexDepth: CGFloat
+        let knobRadius: CGFloat
+        let arcSegments: Int
     }
 
     // MARK: - Public
@@ -116,7 +114,7 @@ enum JigsawPathFactory {
         outwardNormal: CGVector,
         metrics: Metrics
     ) {
-        guard edgeType != .flat, metrics.apexDepth > 0, metrics.tabRadius > 0 else {
+        guard edgeType != .flat, metrics.knobRadius > 0, metrics.arcSegments > 0 else {
             path.addLine(to: end)
             return
         }
@@ -131,10 +129,8 @@ enum JigsawPathFactory {
 
         let tangent = CGVector(dx: dx / length, dy: dy / length)
         let sign: CGFloat = edgeType == .out ? 1 : -1
-
-        let neckHalf = metrics.neckWidth * 0.5
-        let bulbHalf = metrics.tabRadius
-        let centerGuard = bulbHalf + neckHalf + 1
+        let radius = metrics.knobRadius
+        let centerGuard = radius + 1
         let centerMin = centerGuard
         let centerMax = length - centerGuard
         guard centerMin < centerMax else {
@@ -143,13 +139,7 @@ enum JigsawPathFactory {
         }
 
         let center = clamp(length / 2, min: centerMin, max: centerMax)
-
-        let neckStart = center - bulbHalf - neckHalf
-        let bulbStart = center - bulbHalf
-        let bulbEnd = center + bulbHalf
-        let neckEnd = center + bulbHalf + neckHalf
-        let shoulderDepth = metrics.shoulderDepth
-        let apexDepth = metrics.apexDepth
+        let arcStart = center - radius
 
         func point(_ s: CGFloat, _ n: CGFloat) -> CGPoint {
             CGPoint(
@@ -158,57 +148,32 @@ enum JigsawPathFactory {
             )
         }
 
-        path.addLine(to: point(neckStart, 0))
+        path.addLine(to: point(arcStart, 0))
 
-        // Smooth shoulder out from the baseline.
-        path.addCurve(
-            to: point(bulbStart, sign * shoulderDepth),
-            control1: point(neckStart + neckHalf * 0.65, 0),
-            control2: point(bulbStart - bulbHalf * 0.55, sign * shoulderDepth * 0.9)
-        )
-
-        // Left half of a round knob cap.
-        path.addCurve(
-            to: point(center, sign * apexDepth),
-            control1: point(bulbStart + bulbHalf * 0.33, sign * (shoulderDepth + (apexDepth - shoulderDepth) * 0.65)),
-            control2: point(center - bulbHalf * 0.35, sign * apexDepth)
-        )
-
-        // Right half of the round knob cap.
-        path.addCurve(
-            to: point(bulbEnd, sign * shoulderDepth),
-            control1: point(center + bulbHalf * 0.35, sign * apexDepth),
-            control2: point(bulbEnd - bulbHalf * 0.33, sign * (shoulderDepth + (apexDepth - shoulderDepth) * 0.65))
-        )
-
-        // Shoulder back to baseline.
-        path.addCurve(
-            to: point(neckEnd, 0),
-            control1: point(bulbEnd + bulbHalf * 0.55, sign * shoulderDepth * 0.9),
-            control2: point(neckEnd - neckHalf * 0.65, 0)
-        )
+        // Canonical jigsaw knob/hole: centered circular half-profile.
+        for segment in 1...metrics.arcSegments {
+            let t = CGFloat(segment) / CGFloat(metrics.arcSegments)
+            let theta = CGFloat.pi * (1 - t) // π -> 0
+            let s = center + radius * cos(theta)
+            let n = sign * radius * sin(theta)
+            path.addLine(to: point(s, n))
+        }
 
         path.addLine(to: end)
     }
 
     // MARK: - Metrics
     private static func metrics(edgeLength: CGFloat, geometry: Geometry) -> Metrics {
-        let tabRadius = clamp(geometry.tabRadius, min: 0, max: edgeLength * 0.22)
-        let tabDepth = max(0, geometry.tabDepth)
-        guard tabRadius > 1.2, tabDepth > 1.2 else {
-            return Metrics(tabRadius: 0, neckWidth: 0, shoulderDepth: 0, apexDepth: 0)
+        let knobRadius = clamp(
+            min(geometry.tabRadius, geometry.tabDepth),
+            min: 0,
+            max: edgeLength * 0.24
+        )
+        guard knobRadius > 1.2 else {
+            return Metrics(knobRadius: 0, arcSegments: 0)
         }
 
-        let neckWidth = clamp(tabRadius * 0.74, min: tabRadius * 0.48, max: edgeLength * 0.16)
-        let shoulderDepth = min(tabDepth, tabDepth * 0.62)
-        let apexDepth = tabDepth
-
-        return Metrics(
-            tabRadius: tabRadius,
-            neckWidth: neckWidth,
-            shoulderDepth: shoulderDepth,
-            apexDepth: apexDepth
-        )
+        return Metrics(knobRadius: knobRadius, arcSegments: 20)
     }
 
     private static func pathBounds(for pieceDef: PuzzlePieceDefinition, geometry: Geometry) -> CGRect {

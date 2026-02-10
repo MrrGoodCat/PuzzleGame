@@ -83,6 +83,22 @@ final class PuzzleRepository: ObservableObject {
         return puzzle
     }
 
+    func deleteUserPuzzle(id: String) throws {
+        var images = store.load()
+        guard let index = images.firstIndex(where: { $0.id == id }) else { return }
+
+        let puzzle = images[index]
+        guard puzzle.source == .user else { return }
+
+        if let fileName = puzzle.userFileName, !fileName.isEmpty {
+            imageStore.delete(fileName: fileName)
+        }
+
+        images.remove(at: index)
+        try store.save(images)
+        allPuzzles = images
+    }
+
     // MARK: - Seeding
     private static func seededPuzzles() -> [PuzzleImage] {
         let titles = [
